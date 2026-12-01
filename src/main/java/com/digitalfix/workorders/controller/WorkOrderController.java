@@ -1,13 +1,11 @@
 
 package com.digitalfix.workorders.controller;
 
+import com.digitalfix.workorders.dto.OrdenCreadaEvent;
 import com.digitalfix.workorders.entity.OrderStatus;
 import com.digitalfix.workorders.entity.WorkOrder;
 import com.digitalfix.workorders.repository.WorkOrderRepository;
 import com.digitalfix.workorders.service.WorkOrderProducer;
-
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -16,9 +14,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 @RestController
 @RequestMapping("/api/workorders")
@@ -29,9 +25,6 @@ public class WorkOrderController {
 
     @Autowired
     private WorkOrderProducer workOrderProducer;
-
-    @Autowired
-    private ObjectMapper objectMapper;
 
     @GetMapping
     public List<WorkOrder> getAllOrders() {
@@ -50,7 +43,6 @@ public class WorkOrderController {
         );
 
         // Comprobar los datos disponibles en el token de Microsoft
-        // No se muestra el correo ni el token completo
         System.out.println(
             "[Workorders] Tiene preferred_username: "
             + (jwt.getClaimAsString("preferred_username") != null)
@@ -74,92 +66,24 @@ public class WorkOrderController {
         // 2. Guardar la orden en Oracle
         WorkOrder savedOrder = repository.save(order);
 
-        // 3. Mantener el evento original de RabbitMQ
-        workOrderProducer.notificarNuevaOrden(
-            "Nueva orden creada ID: " + savedOrder.getId()
-        );
-
-        // 4. Enviar la notificacion interna a la campanita
-        Map<String, Object> datosNotificacion = new HashMap<>();
-
-        datosNotificacion.put("usuarioId", usuarioId);
-        datosNotificacion.put("titulo", "Nueva orden de trabajo");
-        datosNotificacion.put(
-            "mensaje",
-            "Se ha creado correctamente la orden de trabajo N.º "
-            + savedOrder.getId()
-        );
-        datosNotificacion.put("ordenId", savedOrder.getId());
-
-        try {
-            String mensajeNotificacion =
-                    objectMapper.writeValueAsString(datosNotificacion);
-
-            workOrderProducer.enviarNotificacionInterna(
-                mensajeNotificacion
-            );
-
-        } catch (JsonProcessingException error) {
-            System.err.println(
-                "[Workorders] Error al preparar la notificacion interna: "
-                + error.getMessage()
-            );
-        }
-
-        // 5. Obtener el correo del usuario autenticado
+        // 3. Obtener los datos necesarios para el evento
         String correoUsuario =
                 jwt.getClaimAsString("preferred_username");
 
-        // 6. Publicar solicitud de correo mediante RabbitMQ
-        if (correoUsuario != null
-                && correoUsuario.matches(
-                    "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
-                )) {
+        // 4. Crear el evento de dominio OrdenCreada
+        OrdenCreadaEvent evento = new OrdenCreadaEvent(
+                savedOrder.getId(),
+                usuarioId,
+                correoUsuario
+        );
 
-            Map<String, Object> datosCorreo = new HashMap<>();
+        // 5. Publicar el evento mediante RabbitMQ
+        workOrderProducer.publicarOrdenCreada(evento);
 
-            datosCorreo.put("para", correoUsuario);
-            datosCorreo.put(
-                "asunto",
-                "Nueva orden de trabajo - DigitalFix"
-            );
-            datosCorreo.put(
-                "mensaje",
-                "Se ha creado correctamente la orden de trabajo N.º "
-                + savedOrder.getId()
-                + " en DigitalFix."
-            );
-            datosCorreo.put(
-                "ordenId",
-                String.valueOf(savedOrder.getId())
-            );
-
-            try {
-                String mensajeCorreo =
-                        objectMapper.writeValueAsString(datosCorreo);
-
-                workOrderProducer.enviarNotificacionGmail(
-                    mensajeCorreo
-                );
-
-                System.out.println(
-                    "[Workorders] Solicitud de correo publicada para orden: "
-                    + savedOrder.getId()
-                );
-
-            } catch (JsonProcessingException error) {
-                System.err.println(
-                    "[Workorders] Error al preparar el correo: "
-                    + error.getMessage()
-                );
-            }
-
-        } else {
-            System.out.println(
-                "[Workorders] No se publico correo: "
-                + "el token no contiene una direccion valida."
-            );
-        }
+        System.out.println(
+            "[Workorders] Evento OrdenCreada publicado para orden: "
+            + savedOrder.getId()
+        );
 
         return savedOrder;
     }
@@ -195,10 +119,11 @@ public class WorkOrderController {
                 order.setTechnician(statusUpdate.getTechnician());
             }
 
-            // Guardar la actualizacion en Oracle
+            // Guardar la actualización en Oracle
             WorkOrder updatedOrder = repository.save(order);
 
-            // Mantener el evento original de RabbitMQ
+            // Mantener temporalmente la publicación existente
+            // hasta completar las correcciones de RabbitMQ
             workOrderProducer.notificarNuevaOrden(
                 "Orden ID: " + updatedOrder.getId()
                 + " cambió a estado: " + updatedOrder.getStatus()
