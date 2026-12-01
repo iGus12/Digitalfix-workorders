@@ -1,4 +1,3 @@
-
 package com.digitalfix.workorders.service;
 
 import com.digitalfix.workorders.dto.OrdenCreadaEvent;
@@ -19,28 +18,15 @@ public class WorkOrderProducer {
     @Autowired
     private ObjectMapper objectMapper;
 
-    // Configuracion existente de Workorders
-    @Value("${rabbitmq.exchange.main}")
-    private String exchangeMain;
-
-    @Value("${rabbitmq.routing.workorders}")
-    private String routingWorkorders;
-
-    // Configuracion del microservicio de Notificaciones
+    // Exchange utilizado para publicar eventos hacia Notificaciones
     @Value("${rabbitmq.notificaciones.exchange}")
     private String exchangeNotificaciones;
 
-    @Value("${rabbitmq.notificaciones.routing.gmail}")
-    private String routingGmail;
-
-    @Value("${rabbitmq.notificaciones.routing.interna}")
-    private String routingInterna;
-
-    // Routing key para eventos de dominio
+    // Routing key del evento de dominio OrdenCreada
     @Value("${rabbitmq.notificaciones.routing.orden-creada:orden.creada}")
     private String routingOrdenCreada;
 
-    // Publicar evento de dominio OrdenCreada
+    // Publicar el evento de dominio OrdenCreada
     public void publicarOrdenCreada(OrdenCreadaEvent evento) {
 
         try {
@@ -64,52 +50,5 @@ public class WorkOrderProducer {
                     error
             );
         }
-    }
-
-    // Metodo original de Workorders
-    // Se eliminara en la tercera correccion
-    public void notificarNuevaOrden(String mensaje) {
-
-        rabbitTemplate.convertAndSend(
-                exchangeMain,
-                routingWorkorders,
-                mensaje
-        );
-
-        System.out.println(
-                "[RabbitMQ] Mensaje enviado a Workorders: " + mensaje
-        );
-    }
-
-    // Metodo anterior para solicitudes de correo
-    // Se conserva temporalmente
-    public void enviarNotificacionGmail(String mensajeJson) {
-
-        rabbitTemplate.convertAndSend(
-                exchangeNotificaciones,
-                routingGmail,
-                mensajeJson
-        );
-
-        System.out.println(
-                "[RabbitMQ] Solicitud enviada a Notificaciones: "
-                + mensajeJson
-        );
-    }
-
-    // Metodo anterior para notificaciones internas
-    // Se conserva temporalmente
-    public void enviarNotificacionInterna(String mensajeJson) {
-
-        rabbitTemplate.convertAndSend(
-                exchangeNotificaciones,
-                routingInterna,
-                mensajeJson
-        );
-
-        System.out.println(
-                "[RabbitMQ] Notificacion interna publicada: "
-                + mensajeJson
-        );
     }
 }

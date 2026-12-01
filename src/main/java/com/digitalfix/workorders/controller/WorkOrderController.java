@@ -1,4 +1,3 @@
-
 package com.digitalfix.workorders.controller;
 
 import com.digitalfix.workorders.dto.OrdenCreadaEvent;
@@ -121,13 +120,6 @@ public class WorkOrderController {
 
             // Guardar la actualización en Oracle
             WorkOrder updatedOrder = repository.save(order);
-
-            // Mantener temporalmente la publicación existente
-            // hasta completar las correcciones de RabbitMQ
-            workOrderProducer.notificarNuevaOrden(
-                "Orden ID: " + updatedOrder.getId()
-                + " cambió a estado: " + updatedOrder.getStatus()
-            );
 
             return ResponseEntity.ok(updatedOrder);
 
